@@ -1,18 +1,21 @@
 #!/usr/bin/env python3
 """무인민원발급기 표준데이터 CSV를 앱용 JSON으로 정제한다.
 
-사용법: python3 tool/build_data.py 원본.csv [assets/data/kiosks.json]
+사용법: python3 tool/build_data.py 위치.csv [--certificates 발급제증명.csv] [--out 출력.json]
+
+발급제증명 파일은 (개방자치단체코드, 발급기번호)로 위치 데이터와 연결한다.
 
 좌표가 없거나 한국 범위를 벗어난 행은 앱 데이터에서 빼고
 현재 폴더의 <출력 이름>.no_coords.csv에 모아 둔다. (지오코딩 대상)
 """
 
+import argparse
 import csv
 import hashlib
 import io
 import json
 import re
-import sys
+from collections import Counter, defaultdict
 from pathlib import Path
 
 # 앱 필드 → 원본 컬럼 이름 후보. 공백과 괄호 안 내용은 무시하고 비교한다.
@@ -29,9 +32,13 @@ COLUMNS = {
     "weekendClose": ["주말운영종료시각", "휴일운영종료시각", "공휴일운영종료시각"],
     "weekday": ["평일운영시간", "운영시간"],
     "weekend": ["주말운영시간", "휴일운영시간", "공휴일운영시간"],
-    "documents": ["발급가능민원", "발급가능서류", "발급민원종류", "발급가능민원종류"],
+    "regionCode": ["개방자치단체코드"],
+    "machineNumber": ["발급기번호"],
     "category": ["시설구분", "설치장소구분", "설치장소유형"],
 }
+
+# 원본에 있는 오타
+CERTIFICATE_TYPOS = {"유di족": "유족"}
 
 CLOSED = re.compile(r"휴무|미운영|운영\s*안\s*함")
 TIME = re.compile(r"(\d{1,2}):?(\d{2})(?::\d{2})?")
@@ -62,6 +69,28 @@ def match_columns(headers):
     if missing:
         raise SystemExit(f"필수 컬럼을 찾지 못했습니다: {missing}\n원본 컬럼: {headers}")
     return found
+
+
+def load_certificates(path):
+    """(서류 목록, {(자치단체코드, 발급기번호): 서류 번호 목록})"""
+    headers, rows = read_rows(path)
+    needed = ["개방자치단체코드", "발급기번호", "초기메뉴번호", "초기메뉴명", "민원사무분류명"]
+    if missing := [h for h in needed if h not in headers]:
+        raise SystemExit(f"발급제증명 파일에 컬럼이 없습니다: {missing}\n원본 컬럼: {headers}")
+    names, menus = defaultdict(set), defaultdict(Counter)
+    for row in rows:
+        region, number, menu_number, menu, name = (row[h].strip() for h in needed)
+        for typo, fixed in CERTIFICATE_TYPOS.items():
+            name = name.replace(typo, fixed)
+        if name:
+            names[region, number].add(name)
+            menus[name][menu_number, menu] += 1
+    # 같은 서류가 여러 메뉴에 있으면 가장 많이 쓰인 메뉴를 따른다.
+    top = {name: counts.most_common(1)[0][0] for name, counts in menus.items()}
+    ordered = sorted(top, key=lambda name: (top[name], name))
+    index = {name: i for i, name in enumerate(ordered)}
+    documents = [{"name": name, "category": top[name][1]} for name in ordered]
+    return documents, {k: sorted(index[n] for n in v) for k, v in names.items()}
 
 
 def parse_time(text):
@@ -105,7 +134,7 @@ def parse_coordinate(lat, lng):
 
 def convert(headers, rows):
     columns = match_columns(headers)
-    kiosks, no_coords, seen = [], [], set()
+    kiosks, keys, no_coords, seen = [], [], [], set()
     for row in rows:
 
         def get(field):
@@ -119,7 +148,11 @@ def convert(headers, rows):
         if not coordinate:
             no_coords.append(row)
             continue
-        identity = "|".join([name, address, get("locationDetail"), *map(str, coordinate)])
+        key = (get("regionCode"), get("machineNumber"))
+        # 한 장소에 여러 대가 있을 수 있어 발급기번호가 있으면 그것으로 구분한다.
+        identity = "|".join(
+            key if all(key) else [name, address, get("locationDetail"), *map(str, coordinate)]
+        )
         if identity in seen:
             continue
         seen.add(identity)
@@ -139,28 +172,54 @@ def convert(headers, rows):
             "weekday": weekday,
             "weekend": weekend,
             "weekendClosed": weekend_closed,
-            "documents": [
-                d.strip() for d in re.split(r"[+,;|]", get("documents")) if d.strip()
-            ],
         }
+        keys.append(key)
         kiosks.append({k: v for k, v in kiosk.items() if v or v == 0})
-    return kiosks, no_coords
+    return kiosks, keys, no_coords
+
+
+def attach_certificates(kiosks, keys, certificates):
+    """발급기에 서류 묶음 번호를 붙이고 (묶음 목록, 연결된 수)를 돌려준다.
+
+    서류 구성이 같은 발급기가 많아 묶음을 공유해 파일 크기를 줄인다.
+    """
+    sets, matched = {}, 0
+    for kiosk, key in zip(kiosks, keys, strict=True):
+        if numbers := certificates.get(key):
+            kiosk["documentSet"] = sets.setdefault(tuple(numbers), len(sets))
+            matched += 1
+    return [list(s) for s in sets], matched
 
 
 def main():
-    if len(sys.argv) not in (2, 3):
-        raise SystemExit(__doc__)
-    out = Path(sys.argv[2] if len(sys.argv) == 3 else "assets/data/kiosks.json")
-    headers, rows = read_rows(sys.argv[1])
-    kiosks, no_coords = convert(headers, rows)
+    parser = argparse.ArgumentParser(description="무인민원발급기 CSV를 앱용 JSON으로 정제")
+    parser.add_argument("locations", help="위치 데이터 CSV")
+    parser.add_argument("--certificates", help="발급제증명 CSV")
+    parser.add_argument("--out", type=Path, default=Path("assets/data/kiosks.json"))
+    args = parser.parse_args()
+
+    headers, rows = read_rows(args.locations)
+    kiosks, keys, no_coords = convert(headers, rows)
     if not kiosks:
         raise SystemExit("변환된 행이 없어 파일을 쓰지 않았습니다.")
-    out.write_text(
-        json.dumps(kiosks, ensure_ascii=False, separators=(",", ":")), encoding="utf-8"
+    result = {"documents": [], "documentSets": [], "kiosks": kiosks}
+    if args.certificates:
+        if not any(all(key) for key in keys):
+            raise SystemExit(
+                "위치 데이터에 개방자치단체코드와 발급기번호가 없어 "
+                f"발급제증명과 연결할 수 없습니다.\n원본 컬럼: {headers}"
+            )
+        documents, certificates = load_certificates(args.certificates)
+        sets, matched = attach_certificates(kiosks, keys, certificates)
+        result |= {"documents": documents, "documentSets": sets}
+        print(f"발급 서류 연결 {matched}/{len(kiosks)}건")
+
+    args.out.write_text(
+        json.dumps(result, ensure_ascii=False, separators=(",", ":")), encoding="utf-8"
     )
     if no_coords:
         # 앱에 포함되지 않도록 현재 폴더에 쓴다.
-        with open(f"{out.stem}.no_coords.csv", "w", encoding="utf-8-sig", newline="") as f:
+        with open(f"{args.out.stem}.no_coords.csv", "w", encoding="utf-8-sig", newline="") as f:
             writer = csv.DictWriter(f, headers, extrasaction="ignore")
             writer.writeheader()
             writer.writerows(no_coords)

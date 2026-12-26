@@ -1,5 +1,8 @@
 import 'operating_hours.dart';
 
+/// 발급 가능 서류 한 종류
+typedef IssuableDocument = ({String name, String category});
+
 /// 무인민원발급기 한 대.
 class Kiosk {
   const Kiosk({
@@ -38,9 +41,12 @@ class Kiosk {
   final bool weekendClosed;
 
   /// 발급 가능 서류
-  final List<String> documents;
+  final List<IssuableDocument> documents;
 
-  factory Kiosk.fromJson(Map<String, dynamic> json) {
+  factory Kiosk.fromJson(
+    Map<String, dynamic> json, {
+    List<IssuableDocument> documents = const [],
+  }) {
     OperatingHours? hours(String key) {
       final value = json[key];
       if (value is! List || value.length != 2) return null;
@@ -58,7 +64,7 @@ class Kiosk {
       weekday: hours('weekday'),
       weekend: hours('weekend'),
       weekendClosed: json['weekendClosed'] as bool? ?? false,
-      documents: [...?(json['documents'] as List?)?.cast<String>()],
+      documents: documents,
     );
   }
 }

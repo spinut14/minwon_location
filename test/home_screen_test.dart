@@ -108,6 +108,31 @@ void main() {
     expect(find.text('다시 시도'), findsOneWidget);
   });
 
+  test('서류 묶음을 발급기에 연결한다', () {
+    final kiosks = parseKiosks({
+      'documents': [
+        {'name': '토지대장', 'category': '토지'},
+        {'name': '병적증명서', 'category': '병무'},
+      ],
+      'documentSets': [
+        [1],
+      ],
+      'kiosks': [
+        for (final set in [0, null])
+          {
+            'id': '$set',
+            'name': '',
+            'address': '',
+            'lat': 37.5,
+            'lng': 127,
+            'documentSet': set,
+          },
+      ],
+    });
+    expect(kiosks.first.documents.single.name, '병적증명서');
+    expect(kiosks.last.documents, isEmpty);
+  });
+
   test('앱에 포함된 데이터를 읽을 수 있다', () async {
     TestWidgetsFlutterBinding.ensureInitialized();
     await expectLater(const KioskRepository().load(), completes);
