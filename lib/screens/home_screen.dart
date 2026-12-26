@@ -10,6 +10,7 @@ import '../services/map_config.dart';
 import '../services/operating_status.dart';
 import '../widgets/kiosk_map.dart';
 import '../widgets/kiosk_tile.dart';
+import 'detail_screen.dart';
 
 /// 메인 화면: 지도와 가까운 순 목록
 class HomeScreen extends StatefulWidget {
@@ -88,6 +89,21 @@ class _HomeScreenState extends State<HomeScreen> {
     });
   }
 
+  /// 상세 화면을 열고, 돌아왔을 때 보이도록 지도를 그 위치로 옮겨 둔다.
+  void _openDetail(Kiosk kiosk) {
+    setState(
+      () => _target = MapTarget((
+        latitude: kiosk.latitude,
+        longitude: kiosk.longitude,
+      ), zoom: 17),
+    );
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => DetailScreen(kiosk: kiosk, now: widget.now),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final now = widget.now();
@@ -118,6 +134,7 @@ class _HomeScreenState extends State<HomeScreen> {
                           target: _target,
                           myPosition: _myPosition,
                           bottomPadding: sheetHeight,
+                          onKioskTap: _openDetail,
                         ),
                 ),
               ),
@@ -176,12 +193,7 @@ class _HomeScreenState extends State<HomeScreen> {
                               kiosk: kiosk,
                               meters: meters,
                               status: status,
-                              onTap: () => setState(
-                                () => _target = MapTarget((
-                                  latitude: kiosk.latitude,
-                                  longitude: kiosk.longitude,
-                                ), zoom: 17),
-                              ),
+                              onTap: () => _openDetail(kiosk),
                             );
                           },
                         ),

@@ -28,7 +28,7 @@ OperatingStatus operatingStatusAt(Kiosk kiosk, DateTime now) {
 
   final today = _hoursOn(kiosk, kst.weekday);
   if (today == null) {
-    return _isWeekend(kst.weekday) && kiosk.weekendClosed
+    return _isClosedDay(kiosk, kst.weekday)
         ? OperatingStatus.closed
         : OperatingStatus.unknown;
   }
@@ -38,10 +38,16 @@ OperatingStatus operatingStatusAt(Kiosk kiosk, DateTime now) {
   return isOpen ? OperatingStatus.open : OperatingStatus.closed;
 }
 
+bool _isClosedDay(Kiosk kiosk, int weekday) =>
+    (_isWeekend(weekday) && kiosk.weekendClosed) ||
+    (weekday == DateTime.sunday && kiosk.sundayClosed);
+
 bool _isWeekend(int weekday) => weekday >= DateTime.saturday;
 
 int _previousWeekday(int weekday) =>
     weekday == DateTime.monday ? DateTime.sunday : weekday - 1;
 
-OperatingHours? _hoursOn(Kiosk kiosk, int weekday) =>
-    _isWeekend(weekday) ? kiosk.weekend : kiosk.weekday;
+OperatingHours? _hoursOn(Kiosk kiosk, int weekday) {
+  if (_isClosedDay(kiosk, weekday)) return null;
+  return _isWeekend(weekday) ? kiosk.weekend : kiosk.weekday;
+}

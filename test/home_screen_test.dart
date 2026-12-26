@@ -1,6 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kiosk_finder/models/kiosk.dart';
 import 'package:kiosk_finder/models/operating_hours.dart';
+import 'package:kiosk_finder/screens/detail_screen.dart';
 import 'package:kiosk_finder/screens/home_screen.dart';
 import 'package:kiosk_finder/services/kiosk_repository.dart';
 import 'package:kiosk_finder/services/location_service.dart';
@@ -97,6 +98,14 @@ void main() {
     await tester.tap(find.byType(Switch));
     await tester.pumpAndSettle();
     expect(names(tester), ['부산 시험용']);
+  });
+
+  testWidgets('목록을 누르면 상세 화면이 열린다', (tester) async {
+    await open(tester, location: FakeLocation(position: seoulCityHall));
+    await tester.tap(find.text('서울 시험용'));
+    await tester.pumpAndSettle();
+    expect(find.byType(DetailScreen), findsOneWidget);
+    expect(find.text('평일  09:00~18:00'), findsOneWidget);
   });
 
   testWidgets('데이터를 읽지 못하면 다시 시도할 수 있다', (tester) async {

@@ -16,6 +16,8 @@ class Kiosk {
     this.weekday,
     this.weekend,
     this.weekendClosed = false,
+    this.sundayClosed = false,
+    this.note = '',
     this.documents = const [],
   });
 
@@ -39,6 +41,12 @@ class Kiosk {
   /// 주말 운영 시간. null이면 정보 없음 또는 휴무([weekendClosed]로 구분).
   final OperatingHours? weekend;
   final bool weekendClosed;
+
+  /// 토요일은 [weekend] 시간에 열고 일요일은 쉰다.
+  final bool sundayClosed;
+
+  /// 운영 시간 참고 문구 (원본 그대로)
+  final String note;
 
   /// 발급 가능 서류
   final List<IssuableDocument> documents;
@@ -64,6 +72,8 @@ class Kiosk {
       weekday: hours('weekday'),
       weekend: hours('weekend'),
       weekendClosed: json['weekendClosed'] as bool? ?? false,
+      sundayClosed: json['sundayClosed'] as bool? ?? false,
+      note: json['note'] as String? ?? '',
       documents: documents,
     );
   }

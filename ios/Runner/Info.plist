@@ -2,6 +2,11 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
+	<key>LSApplicationQueriesSchemes</key>
+	<array>
+		<string>kakaomap</string>
+		<string>nmap</string>
+	</array>
 	<key>NSLocationWhenInUseUsageDescription</key>
 	<string>내 주변 무인민원발급기를 찾고 거리를 계산하는 데 사용하며, 위치는 저장하지 않습니다.</string>
 	<key>CADisableMinimumFrameDurationOnPhone</key>

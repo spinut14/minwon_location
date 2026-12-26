@@ -16,7 +16,9 @@
 
 [전국무인민원발급정보표준데이터](https://www.data.go.kr/data/15012893/standard.do) CSV를 받아 정제한다.
 
-`python3 tool/build_data.py 위치.csv --certificates 발급제증명.csv`
+`python3 tool/build_data.py 위치.csv --coordinates entrc_seoul.txt --certificates 발급제증명.csv`
+
+좌표는 행정안전부 [위치정보 요약DB](https://www.data.go.kr/data/15050410/fileData.do)(출처 표시 조건)에서 가져온다.
 
 ## 폴더
 

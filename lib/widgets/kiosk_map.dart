@@ -21,6 +21,7 @@ class KioskMap extends StatefulWidget {
     required this.target,
     required this.myPosition,
     required this.bottomPadding,
+    required this.onKioskTap,
   });
 
   final List<Kiosk> kiosks;
@@ -29,6 +30,7 @@ class KioskMap extends StatefulWidget {
 
   /// 하단 시트에 가려지는 높이
   final double bottomPadding;
+  final ValueChanged<Kiosk> onKioskTap;
 
   @override
   State<KioskMap> createState() => _KioskMapState();
@@ -71,7 +73,7 @@ class _KioskMapState extends State<KioskMap> {
           id: k.id,
           position: NLatLng(k.latitude, k.longitude),
           caption: NOverlayCaption(text: k.name),
-        ),
+        )..setOnTapListener((_) => widget.onKioskTap(k)),
     };
     _markerUpdate = _markerUpdate
         .then((_) async {

@@ -11,6 +11,7 @@ Kiosk kiosk({
   List<String>? weekday,
   List<String>? weekend,
   bool weekendClosed = false,
+  bool sundayClosed = false,
 }) => Kiosk.fromJson({
   'id': '1',
   'name': '시험용',
@@ -20,6 +21,7 @@ Kiosk kiosk({
   'weekday': weekday,
   'weekend': weekend,
   'weekendClosed': weekendClosed,
+  'sundayClosed': sundayClosed,
 });
 
 void main() {
@@ -60,6 +62,12 @@ void main() {
     expect(operatingStatusAt(k, kst(26, 1)), OperatingStatus.closed);
     // 월요일 새벽은 휴무인 일요일의 연장이 아니다.
     expect(operatingStatusAt(k, kst(21, 0, 30)), OperatingStatus.closed);
+  });
+
+  test('일요일만 쉬는 곳은 토요일에 운영한다', () {
+    final k = kiosk(weekend: ['09:00', '13:00'], sundayClosed: true);
+    expect(operatingStatusAt(k, kst(26, 10)), OperatingStatus.open);
+    expect(operatingStatusAt(k, kst(27, 10)), OperatingStatus.closed);
   });
 
   test('24시간 운영', () {
