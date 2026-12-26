@@ -1,0 +1,29 @@
+workflows:
+  ios-check:
+    name: iOS 빌드 확인 (서명 없음)
+    instance_type: mac_mini_m2
+    max_build_duration: 60
+    environment:
+      groups:
+        - naver_map # NAVER_MAP_CLIENT_ID
+      flutter: 3.50.4
+      xcode: latest
+    scripts:
+      - name: 패키지 설치
+        script: flutter pub get
+      - name: 코드 분석
+        script: flutter analyze
+      - name: 테스트
+        script: flutter test
+      - name: iOS 빌드
+        script: |
+          flutter build ios --release --no-codesign \
+            --dart-define=NAVER_MAP_CLIENT_ID="$NAVER_MAP_CLIENT_ID"
+      - name: 서명 없는 ipa로 묶기
+        script: |
+          mkdir -p build/unsigned/Payload
+          cp -R build/ios/iphoneos/Runner.app build/unsigned/Payload/
+          cd build/unsigned
+          zip -qry kiosk_finder-unsigned.ipa Payload
+    artifacts:
+      - build/unsigned/*.ipa

@@ -26,3 +26,7 @@
 - `lib/services`: 운영 여부, 거리 계산
 - `lib/screens`, `lib/widgets`: 화면
 - `lib/theme`: 색과 글꼴
+
+## iOS 빌드 (Codemagic)
+
+`codemagic.yaml`의 `ios-check`가 분석, 테스트, 서명 없는 iOS 빌드를 실행한다. Codemagic의 환경 변수 그룹 `naver_map`에 `NAVER_MAP_CLIENT_ID`를 Secret으로 넣어야 한다. 결과물 ipa는 서명이 없어 그대로는 아이폰에 설치되지 않는다.
