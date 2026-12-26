@@ -3,6 +3,7 @@ import 'package:kiosk_finder/models/kiosk.dart';
 import 'package:kiosk_finder/models/operating_hours.dart';
 import 'package:kiosk_finder/screens/detail_screen.dart';
 import 'package:kiosk_finder/screens/home_screen.dart';
+import 'package:kiosk_finder/screens/search_screen.dart';
 import 'package:kiosk_finder/services/kiosk_repository.dart';
 import 'package:kiosk_finder/services/location_service.dart';
 import 'package:kiosk_finder/theme/app_theme.dart';
@@ -106,6 +107,22 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.byType(DetailScreen), findsOneWidget);
     expect(find.text('평일  09:00~18:00'), findsOneWidget);
+  });
+
+  testWidgets('권한이 없을 때 안내에서 검색으로 이동하고 고르면 돌아온다', (tester) async {
+    await open(tester, location: FakeLocation(failure: LocationFailure.denied));
+    await tester.tap(find.text('지역 검색'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField), '없는 곳');
+    await tester.pump();
+    expect(find.text('검색 결과가 없습니다.'), findsOneWidget);
+    await tester.enterText(find.byType(TextField), '부산');
+    await tester.pump();
+    expect(find.text('서울 시험용'), findsNothing);
+    await tester.tap(find.text('부산 시험용'));
+    await tester.pumpAndSettle();
+    expect(find.byType(SearchScreen), findsNothing);
+    expect(find.byType(HomeScreen), findsOneWidget);
   });
 
   testWidgets('데이터를 읽지 못하면 다시 시도할 수 있다', (tester) async {

@@ -11,6 +11,7 @@ import '../services/operating_status.dart';
 import '../widgets/kiosk_map.dart';
 import '../widgets/kiosk_tile.dart';
 import 'detail_screen.dart';
+import 'search_screen.dart';
 
 /// 메인 화면: 지도와 가까운 순 목록
 class HomeScreen extends StatefulWidget {
@@ -89,14 +90,27 @@ class _HomeScreenState extends State<HomeScreen> {
     });
   }
 
+  void _moveTo(Kiosk kiosk) => setState(
+    () => _target = MapTarget((
+      latitude: kiosk.latitude,
+      longitude: kiosk.longitude,
+    ), zoom: 17),
+  );
+
+  Future<void> _openSearch() async {
+    final selected = await Navigator.of(context).push(
+      MaterialPageRoute<Kiosk>(
+        builder: (_) => SearchScreen(
+          kiosks: [for (final e in _sorted ?? const []) e.kiosk],
+        ),
+      ),
+    );
+    if (selected != null && mounted) _moveTo(selected);
+  }
+
   /// 상세 화면을 열고, 돌아왔을 때 보이도록 지도를 그 위치로 옮겨 둔다.
   void _openDetail(Kiosk kiosk) {
-    setState(
-      () => _target = MapTarget((
-        latitude: kiosk.latitude,
-        longitude: kiosk.longitude,
-      ), zoom: 17),
-    );
+    _moveTo(kiosk);
     Navigator.of(context).push(
       MaterialPageRoute<void>(
         builder: (_) => DetailScreen(kiosk: kiosk, now: widget.now),
@@ -115,7 +129,16 @@ class _HomeScreenState extends State<HomeScreen> {
     ];
 
     return Scaffold(
-      appBar: AppBar(title: const Text('무인민원발급기 찾기')),
+      appBar: AppBar(
+        title: const Text('무인민원발급기 찾기'),
+        actions: [
+          IconButton(
+            tooltip: '검색',
+            onPressed: _openSearch,
+            icon: const Icon(Icons.search),
+          ),
+        ],
+      ),
       body: LayoutBuilder(
         builder: (context, constraints) {
           final sheetHeight = constraints.maxHeight * _sheetSize;
@@ -144,9 +167,12 @@ class _HomeScreenState extends State<HomeScreen> {
                   left: 16,
                   right: 16,
                   child: Card(
-                    child: Padding(
-                      padding: const EdgeInsets.all(12),
-                      child: Text(failure.message),
+                    child: ListTile(
+                      title: Text(failure.message),
+                      trailing: TextButton(
+                        onPressed: _openSearch,
+                        child: const Text('지역 검색'),
+                      ),
                     ),
                   ),
                 ),
