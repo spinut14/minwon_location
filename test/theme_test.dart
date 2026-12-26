@@ -1,5 +1,4 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:kiosk_finder/main.dart';
 import 'package:kiosk_finder/theme/app_theme.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -19,10 +18,5 @@ void main() {
         expect(contrast(status.closed, background), greaterThanOrEqualTo(4.5));
       }
     }
-  });
-
-  testWidgets('앱이 실행된다', (tester) async {
-    await tester.pumpWidget(const KioskFinderApp());
-    expect(find.text('무인민원발급기 찾기'), findsOneWidget);
   });
 }

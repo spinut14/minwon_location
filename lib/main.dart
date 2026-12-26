@@ -1,9 +1,14 @@
 import 'package:material_ui/material_ui.dart';
 
 import 'screens/home_screen.dart';
+import 'services/map_config.dart';
 import 'theme/app_theme.dart';
 
-void main() => runApp(const KioskFinderApp());
+Future<void> main() async {
+  WidgetsFlutterBinding.ensureInitialized();
+  await MapConfig.initialize();
+  runApp(const KioskFinderApp());
+}
 
 class KioskFinderApp extends StatelessWidget {
   const KioskFinderApp({super.key});

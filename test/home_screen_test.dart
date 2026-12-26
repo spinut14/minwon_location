@@ -1,0 +1,115 @@
+import 'package:flutter_test/flutter_test.dart';
+import 'package:kiosk_finder/models/kiosk.dart';
+import 'package:kiosk_finder/models/operating_hours.dart';
+import 'package:kiosk_finder/screens/home_screen.dart';
+import 'package:kiosk_finder/services/kiosk_repository.dart';
+import 'package:kiosk_finder/services/location_service.dart';
+import 'package:kiosk_finder/theme/app_theme.dart';
+import 'package:material_ui/material_ui.dart';
+
+class FakeRepository extends KioskRepository {
+  const FakeRepository(this.kiosks);
+  final List<Kiosk>? kiosks;
+
+  @override
+  Future<List<Kiosk>> load() async => kiosks ?? (throw Exception('시험용 오류'));
+}
+
+class FakeLocation extends LocationService {
+  FakeLocation({this.position, this.failure});
+  Coordinate? position;
+  LocationFailure? failure;
+
+  @override
+  Future<({Coordinate? position, LocationFailure? failure})> locate() async =>
+      (position: position, failure: failure);
+}
+
+const seoul = Kiosk(
+  id: 's',
+  name: '서울 시험용',
+  address: '',
+  latitude: 37.57,
+  longitude: 126.98,
+  weekday: OperatingHours(openMinute: 540, closeMinute: 1080),
+);
+const busan = Kiosk(
+  id: 'b',
+  name: '부산 시험용',
+  address: '',
+  latitude: 35.18,
+  longitude: 129.08,
+  weekday: OperatingHours.allDay,
+);
+
+void main() {
+  Future<void> open(
+    WidgetTester tester, {
+    List<Kiosk>? kiosks = const [busan, seoul],
+    required FakeLocation location,
+  }) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.light,
+        home: HomeScreen(
+          repository: FakeRepository(kiosks),
+          locationService: location,
+          // 한국 시간 월요일 20시
+          now: () => DateTime.utc(2026, 12, 21, 11),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+  }
+
+  List<String> names(WidgetTester tester) => [
+    for (final tile in tester.widgetList<ListTile>(
+      find.descendant(
+        of: find.byType(SliverList),
+        matching: find.byType(ListTile),
+      ),
+    ))
+      (tile.title! as Text).data!,
+  ];
+
+  testWidgets('권한이 없으면 안내하고 서울시청 기준으로 정렬한다', (tester) async {
+    await open(tester, location: FakeLocation(failure: LocationFailure.denied));
+    expect(find.text(LocationFailure.denied.message), findsOneWidget);
+    expect(names(tester), ['서울 시험용', '부산 시험용']);
+    expect(find.text('운영 종료'), findsOneWidget);
+    expect(find.text('운영 중'), findsOneWidget);
+  });
+
+  testWidgets('내 위치 버튼을 누르면 새 위치 기준으로 다시 정렬한다', (tester) async {
+    final location = FakeLocation(failure: LocationFailure.unavailable);
+    await open(tester, location: location);
+    location
+      ..position = (latitude: 35.18, longitude: 129.08)
+      ..failure = null;
+    await tester.tap(find.byTooltip('내 위치로 돌아가기'));
+    await tester.pumpAndSettle();
+    expect(names(tester), ['부산 시험용', '서울 시험용']);
+    expect(find.text(LocationFailure.unavailable.message), findsNothing);
+  });
+
+  testWidgets('운영 중 필터', (tester) async {
+    await open(tester, location: FakeLocation(position: seoulCityHall));
+    await tester.tap(find.byType(Switch));
+    await tester.pumpAndSettle();
+    expect(names(tester), ['부산 시험용']);
+  });
+
+  testWidgets('데이터를 읽지 못하면 다시 시도할 수 있다', (tester) async {
+    await open(
+      tester,
+      kiosks: null,
+      location: FakeLocation(position: seoulCityHall),
+    );
+    expect(find.text('다시 시도'), findsOneWidget);
+  });
+
+  test('앱에 포함된 데이터를 읽을 수 있다', () async {
+    TestWidgetsFlutterBinding.ensureInitialized();
+    await expectLater(const KioskRepository().load(), completes);
+  });
+}

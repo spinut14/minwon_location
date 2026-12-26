@@ -10,7 +10,13 @@
 
 ## 확인
 
-`flutter analyze`, `flutter test`
+`flutter analyze`, `flutter test`, `python3 tool/build_data_test.py`
+
+## 데이터 갱신
+
+[전국무인민원발급정보표준데이터](https://www.data.go.kr/data/15012893/standard.do) CSV를 받아 정제한다.
+
+`python3 tool/build_data.py 원본.csv`
 
 ## 폴더
 

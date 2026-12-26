@@ -49,3 +49,5 @@ app.*.map.json
 
 # 비밀 값 (env.example.json을 복사해서 만든다)
 /env.json
+*.no_coords.csv
+__pycache__/

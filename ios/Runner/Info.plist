@@ -3,7 +3,7 @@
 <plist version="1.0">
 <dict>
 	<key>NSLocationWhenInUseUsageDescription</key>
-	<string>내 주변 무인민원발급기를 찾고 거리를 계산하는 데 사용합니다. 위치는 저장하거나 전송하지 않습니다.</string>
+	<string>내 주변 무인민원발급기를 찾고 거리를 계산하는 데 사용하며, 위치는 저장하지 않습니다.</string>
 	<key>CADisableMinimumFrameDurationOnPhone</key>
 	<true/>
 	<key>CFBundleDevelopmentRegion</key>
