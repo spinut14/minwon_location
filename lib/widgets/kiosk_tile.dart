@@ -16,7 +16,9 @@ class KioskTile extends StatelessWidget {
   });
 
   final Kiosk kiosk;
-  final double meters;
+
+  /// 아직 좌표를 모르면 null
+  final double? meters;
   final OperatingStatus status;
   final VoidCallback onTap;
 
@@ -33,7 +35,10 @@ class KioskTile extends StatelessWidget {
           color: status == OperatingStatus.open ? colors.open : colors.closed,
         ),
       ),
-      trailing: Text(formatDistance(meters), style: theme.textTheme.titleSmall),
+      trailing: switch (meters) {
+        final m? => Text(formatDistance(m), style: theme.textTheme.titleSmall),
+        null => null,
+      },
     );
   }
 }

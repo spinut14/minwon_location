@@ -3,14 +3,16 @@ import 'operating_hours.dart';
 /// 발급 가능 서류 한 종류
 typedef IssuableDocument = ({String name, String category});
 
+typedef Coordinate = ({double latitude, double longitude});
+
 /// 무인민원발급기 한 대.
 class Kiosk {
   const Kiosk({
     required this.id,
     required this.name,
     required this.address,
-    required this.latitude,
-    required this.longitude,
+    required this.geocodeQuery,
+    required this.area,
     this.locationDetail = '',
     this.category = '',
     this.weekday,
@@ -26,8 +28,13 @@ class Kiosk {
   /// 설치 장소명
   final String name;
   final String address;
-  final double latitude;
-  final double longitude;
+
+  /// 좌표를 조회할 때 보내는 도로명주소
+  final String geocodeQuery;
+
+  /// 동 중심의 대략적인 위치. 가까운 발급기부터 조회하는 데만 쓰고
+  /// 지도나 거리에는 쓰지 않는다.
+  final Coordinate area;
 
   /// 건물 안 설치 위치 설명 (예: "1층 민원실 옆")
   final String locationDetail;
@@ -65,8 +72,11 @@ class Kiosk {
       id: json['id'] as String,
       name: json['name'] as String,
       address: json['address'] as String,
-      latitude: (json['lat'] as num).toDouble(),
-      longitude: (json['lng'] as num).toDouble(),
+      geocodeQuery: json['query'] as String,
+      area: (
+        latitude: ((json['area'] as List)[0] as num).toDouble(),
+        longitude: ((json['area'] as List)[1] as num).toDouble(),
+      ),
       locationDetail: json['locationDetail'] as String? ?? '',
       category: json['category'] as String? ?? '',
       weekday: hours('weekday'),

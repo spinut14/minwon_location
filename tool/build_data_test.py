@@ -6,26 +6,30 @@ from build_data import (
     attach_certificates,
     closed_days,
     convert,
+    find_area,
+    geocode_query,
     load_certificates,
-    load_coordinates,
     parse_hours,
-    utmk_to_wgs84,
 )
 
-HEADERS = ["설치장소", "설치위치", "소재지도로명주소", "위도", "경도",
+AREAS = {("종로구", ""): (37.57, 126.98)}
+HEADERS = ["설치장소", "설치위치", "소재지도로명주소", "관리기관명",
            "평일운영시작시각", "평일운영종료시각", "주말운영시간", "개방자치단체코드", "발급기번호"]
 
 
 def row(**changes):
-    base = dict(zip(HEADERS, ["시험용 센터", "1층", "서울", "37.5", "127.0",
+    base = dict(zip(HEADERS, ["시험용 센터", "1층", "서울", "서울특별시 종로구",
                               "0900", "18:00", "휴무", "3000000", "520"]))
     return base | changes
 
 
 class BuildDataTest(unittest.TestCase):
     def test_convert(self):
-        kiosks, keys, missing = convert(HEADERS, [row(), row(), row(위도=""), row(위도="450000")])
-        self.assertEqual((len(kiosks), len(missing)), (1, 2))
+        kiosks, keys, missing = convert(
+            HEADERS, [row(), row(), row(관리기관명="없는구")], AREAS
+        )
+        self.assertEqual((len(kiosks), len(missing)), (1, 1))
+        self.assertEqual(kiosks[0]["area"], (37.57, 126.98))
         self.assertEqual(kiosks[0]["weekday"], ["09:00", "18:00"])
         self.assertTrue(kiosks[0]["weekendClosed"])
         self.assertEqual(keys, [("3000000", "520")])
@@ -70,36 +74,23 @@ class BuildDataTest(unittest.TestCase):
         }.items():
             self.assertEqual(closed_days(note), expected, note)
 
-    def test_utmk(self):
-        # 원점(북위 38도, 동경 127.5도)
-        lat, lng = utmk_to_wgs84(1_000_000, 2_000_000)
-        self.assertAlmostEqual(lat, 38, 7)
-        self.assertAlmostEqual(lng, 127.5, 7)
+    def test_area(self):
+        areas = {("종로구", "도렴동"): (1, 2), ("종로구", ""): (3, 4)}
+        self.assertEqual(find_area("서울특별시 종로구", "길 60 (도렴동)", areas), (1, 2))
+        self.assertEqual(find_area("서울특별시 종로구", "길 60 (없는동)", areas), (3, 4))
+        self.assertIsNone(find_area("서울특별시 중구", "길 60 (도렴동)", areas))
 
-    def test_road_coordinates(self):
-        headers = ["발급기명", "설치장소주소", "도로시군구코드", "도로코드",
-                   "도로건물층구분", "도로건물본번호", "도로건물부번호"]
-        cells = [""] * 18
-        cells[6], cells[8:11] = "111104100135", ["0", "60", "0"]
-        cells[16:] = ["1000000.0", "2000000.0"]
-        with tempfile.TemporaryDirectory() as folder:
-            path = Path(folder, "entrc.txt")
-            path.write_text("|".join(cells) + "\r\n", encoding="cp949")
-            coordinates = load_coordinates(path)
-            path.write_text("다른 형식\n", encoding="cp949")
-            with self.assertRaises(SystemExit):
-                load_coordinates(path)
-        rows = [
-            dict(zip(headers, ["가", "서울 [지번]", "11110", "4100135", "0", "60", ""])),
-            dict(zip(headers, ["나", "서울", "11110", "4100135", "1", "60", ""])),
-        ]
-        kiosks, _, missing = convert(headers, rows, coordinates)
-        self.assertEqual([(k["name"], k["lat"], k["address"]) for k in kiosks], [("가", 38, "서울")])
-        self.assertEqual(len(missing), 1)
+    def test_geocode_query(self):
+        for address, expected in {
+            "서울특별시 종로구 사직로8길 60, 정부서울청사별관 (도렴동)": "서울특별시 종로구 사직로8길 60",
+            "서울특별시 종로구 사직로 지하130, 3호선 경복궁역 (적선동)": "서울특별시 종로구 사직로 지하130",
+            "서울특별시 중구 퇴계로 303-9(광희동1가)": "서울특별시 중구 퇴계로 303-9",
+        }.items():
+            self.assertEqual(geocode_query(address), expected)
 
     def test_missing_column(self):
         with self.assertRaises(SystemExit):
-            convert(["설치장소"], [])
+            convert(["설치장소"], [], AREAS)
 
     def test_hours(self):
         self.assertEqual(parse_hours("", "", "24시간"), (["00:00", "24:00"], False))

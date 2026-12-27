@@ -7,8 +7,8 @@ void main() {
     id: name,
     name: name,
     address: address,
-    latitude: 37.5,
-    longitude: 127,
+    geocodeQuery: address,
+    area: (latitude: 37.5, longitude: 127),
   );
   final kiosks = [
     at('역삼역', '서울특별시 강남구 역삼로 1'),

@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../models/kiosk.dart';
 import '../services/directions.dart';
+import '../services/geocoder.dart';
 import '../services/operating_status.dart';
 import '../theme/app_theme.dart';
 
@@ -11,11 +12,13 @@ class DetailScreen extends StatelessWidget {
   const DetailScreen({
     super.key,
     required this.kiosk,
+    required this.geocoder,
     this.directions = const DirectionsService(),
     this.now = DateTime.now,
   });
 
   final Kiosk kiosk;
+  final Geocoder geocoder;
   final DirectionsService directions;
   final DateTime Function() now;
 
@@ -30,7 +33,7 @@ class DetailScreen extends StatelessWidget {
   }
 
   Future<void> _startDirections(BuildContext context) async {
-    final apps = await directions.installedApps(kiosk);
+    final apps = await directions.installedApps();
     if (!context.mounted) return;
     if (apps.isEmpty) {
       _showMessage(context, '카카오맵이나 네이버 지도를 설치하면 길찾기를 쓸 수 있습니다.');
@@ -56,7 +59,15 @@ class DetailScreen extends StatelessWidget {
     if (app == null) return;
     var opened = false;
     try {
-      opened = await directions.open(app, kiosk);
+      final position = await geocoder.locate(kiosk);
+      if (position == null) {
+        if (context.mounted) _showMessage(context, '이 주소의 좌표를 찾지 못했습니다.');
+        return;
+      }
+      opened = await directions.open(app, kiosk.name, position);
+    } on GeocodeException catch (e) {
+      if (context.mounted) _showMessage(context, e.message);
+      return;
     } on PlatformException catch (e) {
       debugPrint('길찾기 실패: $e');
     }

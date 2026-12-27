@@ -1,6 +1,6 @@
 import 'package:geolocator/geolocator.dart';
 
-typedef Coordinate = ({double latitude, double longitude});
+import '../models/kiosk.dart';
 
 /// 위치를 알 수 없을 때 쓰는 기본 위치(서울시청)
 const Coordinate seoulCityHall = (latitude: 37.5666, longitude: 126.9784);

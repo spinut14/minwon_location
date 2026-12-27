@@ -3,7 +3,6 @@ import 'package:flutter_naver_map/flutter_naver_map.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../models/kiosk.dart';
-import '../services/location_service.dart';
 
 /// 지도를 옮길 위치. 같은 좌표라도 새로 만들면 다시 이동한다.
 class MapTarget {
@@ -24,7 +23,7 @@ class KioskMap extends StatefulWidget {
     required this.onKioskTap,
   });
 
-  final List<Kiosk> kiosks;
+  final List<({Kiosk kiosk, Coordinate position})> kiosks;
   final MapTarget target;
   final Coordinate? myPosition;
 
@@ -48,8 +47,8 @@ class _KioskMapState extends State<KioskMap> {
   void didUpdateWidget(KioskMap old) {
     super.didUpdateWidget(old);
     if (!listEquals(
-      [for (final k in old.kiosks) k.id],
-      [for (final k in widget.kiosks) k.id],
+      [for (final k in old.kiosks) k.kiosk.id],
+      [for (final k in widget.kiosks) k.kiosk.id],
     )) {
       _showKiosks();
     }
@@ -68,10 +67,10 @@ class _KioskMapState extends State<KioskMap> {
     final controller = _controller;
     if (controller == null) return;
     final markers = {
-      for (final k in widget.kiosks)
+      for (final (kiosk: k, :position) in widget.kiosks)
         NClusterableMarker(
           id: k.id,
-          position: NLatLng(k.latitude, k.longitude),
+          position: _latLng(position),
           caption: NOverlayCaption(text: k.name),
         )..setOnTapListener((_) => widget.onKioskTap(k)),
     };

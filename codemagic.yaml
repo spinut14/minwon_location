@@ -6,6 +6,7 @@ workflows:
     environment:
       groups:
         - naver_map # NAVER_MAP_CLIENT_ID
+        - vworld # VWORLD_API_KEY, (서비스 URL을 등록했다면) VWORLD_DOMAIN
       flutter: 3.50.4
       xcode: latest
     scripts:
@@ -18,7 +19,9 @@ workflows:
       - name: iOS 빌드
         script: |
           flutter build ios --release --no-codesign \
-            --dart-define=NAVER_MAP_CLIENT_ID="$NAVER_MAP_CLIENT_ID"
+            --dart-define=NAVER_MAP_CLIENT_ID="$NAVER_MAP_CLIENT_ID" \
+            --dart-define=VWORLD_API_KEY="$VWORLD_API_KEY" \
+            --dart-define=VWORLD_DOMAIN="$VWORLD_DOMAIN"
       - name: 서명 없는 ipa로 묶기
         script: |
           mkdir -p build/unsigned/Payload

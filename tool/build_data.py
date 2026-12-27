@@ -1,15 +1,12 @@
 #!/usr/bin/env python3
 """무인민원발급기 표준데이터 CSV를 앱용 JSON으로 정제한다.
 
-사용법: python3 tool/build_data.py 위치.csv [--coordinates 위치정보요약DB.txt]
+사용법: python3 tool/build_data.py 위치.csv --areas tool/seoul_areas.csv
          [--certificates 발급제증명.csv] [--out 출력.json]
 
+정확한 좌표는 앱이 실행 중에 국토교통부 지오코더로 조회한다(결과 저장 금지 조건).
+여기서는 가까운 발급기부터 조회할 수 있도록 동 중심의 대략적인 위치만 넣는다.
 발급제증명 파일은 (개방자치단체코드, 발급기번호)로 위치 데이터와 연결한다.
-위치 데이터에 좌표가 없으면 도로명주소 위치정보 요약DB에서 도로코드와
-건물번호가 같은 건물의 출입구 좌표를 가져온다.
-
-좌표가 없거나 한국 범위를 벗어난 행은 앱 데이터에서 빼고
-현재 폴더의 <출력 이름>.no_coords.csv에 모아 둔다. (지오코딩 대상)
 """
 
 import argparse
@@ -17,7 +14,6 @@ import csv
 import hashlib
 import io
 import json
-import math
 import re
 from collections import Counter, defaultdict
 from pathlib import Path
@@ -28,8 +24,7 @@ COLUMNS = {
     "locationDetail": ["설치위치", "상세위치", "설치위치상세", "설치장소상세위치"],
     "roadAddress": ["소재지도로명주소", "도로명주소"],
     "lotAddress": ["소재지지번주소", "지번주소", "설치주소", "설치장소주소"],
-    "lat": ["위도", "WGS84위도"],
-    "lng": ["경도", "WGS84경도"],
+    "agency": ["관리기관명"],
     "weekdayOpen": ["평일운영시작시각", "평일운영시작시간"],
     "weekdayClose": ["평일운영종료시각", "평일운영종료시간"],
     "weekendOpen": ["주말운영시작시각", "휴일운영시작시각", "공휴일운영시작시각"],
@@ -41,17 +36,13 @@ COLUMNS = {
     "category": ["시설구분", "설치장소구분", "설치장소유형", "설치장소위치"],
     "note": ["운영시간참고내용"],
     "inUse": ["사용여부명"],
-    "roadRegion": ["도로시군구코드"],
-    "roadCode": ["도로코드"],
-    "underground": ["도로건물층구분"],
-    "buildingMain": ["도로건물본번호"],
-    "buildingSub": ["도로건물부번호"],
 }
 
 # 원본에 있는 오타
 CERTIFICATE_TYPOS = {"유di족": "유족"}
 
-ROAD_FIELDS = ["roadRegion", "roadCode", "underground", "buildingMain", "buildingSub"]
+DONG = re.compile(r"(?<![가-힣])([가-힣]{1,5}\d*(?:동\d*가|동|가))(?![가-힣])")
+ROAD_ADDRESS = re.compile(r"\S+시 \S+구 \S+(?:로|길) (?:지하\s*)?\d+(?:-\d+)?")
 
 CLOSED = re.compile(r"휴무|미운영|운영\s*안\s*함")
 _NEGATIVE = r"(휴무|휴관|미운영|미가동|미발급|불가|(이용|운영|발급)\s*(안\s*함|불가|x))"
@@ -85,10 +76,7 @@ def match_columns(headers):
         field: next((by_key[n] for n in names if n in by_key), None)
         for field, names in COLUMNS.items()
     }
-    missing = [] if found["name"] else ["name"]
-    has_road = all(found[f] for f in ROAD_FIELDS)
-    if not (found["lat"] and found["lng"]) and not has_road:
-        missing.append("좌표 또는 도로코드")
+    missing = [f for f in ("name", "agency") if not found[f]]
     if not (found["roadAddress"] or found["lotAddress"]):
         missing.append("address")
     if missing:
@@ -147,16 +135,6 @@ def parse_hours(open_text, close_text, combined):
     return [start, end], False
 
 
-def parse_coordinate(lat, lng):
-    try:
-        lat, lng = float(lat), float(lng)
-    except ValueError:
-        return None
-    if 33 <= lat <= 39 and 124 <= lng <= 132:
-        return round(lat, 6), round(lng, 6)
-    return None
-
-
 def closed_days(note):
     """참고 문구에서 (주말 전체 휴무, 일요일만 휴무)를 읽는다."""
     if WEEKEND_CLOSED.search(note):
@@ -167,96 +145,53 @@ def closed_days(note):
     return False, not partial and bool(SUNDAY_CLOSED.search(note))
 
 
-def utmk_to_wgs84(x, y):
-    """UTM-K(EPSG:5179) → 위도·경도"""
-    a, f = 6378137.0, 1 / 298.257222101
-    k0, lat0, lng0 = 0.9996, math.radians(38), math.radians(127.5)
-    e2 = f * (2 - f)
-    ep2 = e2 / (1 - e2)
-
-    def meridian(p):
-        return a * (
-            (1 - e2 / 4 - 3 * e2**2 / 64 - 5 * e2**3 / 256) * p
-            - (3 * e2 / 8 + 3 * e2**2 / 32 + 45 * e2**3 / 1024) * math.sin(2 * p)
-            + (15 * e2**2 / 256 + 45 * e2**3 / 1024) * math.sin(4 * p)
-            - (35 * e2**3 / 3072) * math.sin(6 * p)
-        )
-
-    m = meridian(lat0) + (y - 2_000_000) / k0
-    p = lat0
-    for _ in range(10):
-        p += (m - meridian(p)) / a
-    s, c, t = math.sin(p), math.cos(p), math.tan(p) ** 2
-    n = a / math.sqrt(1 - e2 * s * s)
-    r = a * (1 - e2) / (1 - e2 * s * s) ** 1.5
-    cc = ep2 * c * c
-    d = (x - 1_000_000) / (n * k0)
-    lat = p - (n * math.tan(p) / r) * (
-        d**2 / 2
-        - (5 + 3 * t + 10 * cc - 4 * cc**2 - 9 * ep2) * d**4 / 24
-        + (61 + 90 * t + 298 * cc + 45 * t**2 - 252 * ep2 - 3 * cc**2) * d**6 / 720
-    )
-    lng = lng0 + (
-        d
-        - (1 + 2 * t + cc) * d**3 / 6
-        + (5 - 2 * cc + 28 * t - 3 * cc**2 + 8 * ep2 + 24 * t**2) * d**5 / 120
-    ) / c
-    return math.degrees(lat), math.degrees(lng)
+def load_areas(path):
+    """{(구, 동): (위도, 경도)}. 동이 빈 행은 구의 중심이다."""
+    with open(path, encoding="utf-8", newline="") as f:
+        return {
+            (row["구"], row["동"]): (float(row["위도"]), float(row["경도"]))
+            for row in csv.DictReader(f)
+        }
 
 
-def road_key(region, road, underground, main, sub):
-    """도로명주소 건물 키. 앞자리 0과 빈 부번의 차이를 없앤다."""
-    try:
-        return region + road.zfill(7), int(underground or 0), int(main), int(sub or 0)
-    except ValueError:
-        return None
+def find_area(agency, raw_address, areas):
+    """주소 괄호 안의 법정동으로 대략적인 위치를 찾고, 없으면 구 중심을 쓴다."""
+    district = agency.split()[-1] if agency else ""
+    in_brackets = " ".join(re.findall(r"[(\[]([^)\]]*)", raw_address))
+    for dong in DONG.findall(in_brackets):
+        if (district, dong) in areas:
+            return areas[district, dong]
+    return areas.get((district, ""))
 
 
-def load_coordinates(path):
-    """위치정보 요약DB(CP949, | 구분, 18열)를 {건물 키: (위도, 경도)}로 읽는다.
-
-    열: 6 도로명코드(12자리), 8 지하여부, 9 본번, 10 부번, 16 X, 17 Y
-    """
-    result = {}
-    with open(path, encoding="cp949", errors="replace", newline="") as f:
-        for line_number, line in enumerate(f, 1):
-            cells = line.rstrip("\r\n").split("|")
-            if len(cells) != 18 or not re.fullmatch(r"\d{12}", cells[6]):
-                raise SystemExit(
-                    f"{line_number}번째 줄이 위치정보 요약DB 형식이 아닙니다: {line[:200]}"
-                )
-            if not (cells[16] and cells[17]):
-                continue
-            key = road_key(cells[6][:5], cells[6][5:], *cells[8:11])
-            coordinate = parse_coordinate(*utmk_to_wgs84(float(cells[16]), float(cells[17])))
-            if key and coordinate:
-                result.setdefault(key, coordinate)
-    return result
+def geocode_query(address):
+    """지오코더에 보낼 도로명주소. 건물번호 뒤의 건물명과 동 이름은 뺀다."""
+    match = ROAD_ADDRESS.match(address)
+    return match[0] if match else re.sub(r"\s*[,(].*$", "", address)
 
 
-def convert(headers, rows, coordinates=None):
+def convert(headers, rows, areas):
     columns = match_columns(headers)
-    kiosks, keys, no_coords, seen = [], [], [], set()
+    kiosks, keys, no_area, seen = [], [], [], set()
     for row in rows:
 
         def get(field):
             return " ".join((row.get(columns[field]) or "").split()) if columns[field] else ""
 
         name = get("name")
+        raw_address = get("roadAddress") or get("lotAddress")
         # 뒤에 붙는 "[지번주소]"는 뺀다.
-        address = re.sub(r"\s*\[.*\]$", "", get("roadAddress") or get("lotAddress"))
+        address = re.sub(r"\s*\[.*\]$", "", raw_address)
         if not name or get("inUse") not in ("", "사용"):
             continue
-        coordinate = parse_coordinate(get("lat"), get("lng"))
-        if not coordinate and coordinates:
-            coordinate = coordinates.get(road_key(*map(get, ROAD_FIELDS)))
-        if not coordinate:
-            no_coords.append(row)
+        area = find_area(get("agency"), raw_address, areas)
+        if not area:
+            no_area.append(raw_address)
             continue
         key = (get("regionCode"), get("machineNumber"))
         # 한 장소에 여러 대가 있을 수 있어 발급기번호가 있으면 그것으로 구분한다.
         identity = "|".join(
-            key if all(key) else [name, address, get("locationDetail"), *map(str, coordinate)]
+            key if all(key) else [name, address, get("locationDetail")]
         )
         if identity in seen:
             continue
@@ -276,8 +211,8 @@ def convert(headers, rows, coordinates=None):
             "id": hashlib.sha1(identity.encode()).hexdigest()[:12],
             "name": name,
             "address": address,
-            "lat": coordinate[0],
-            "lng": coordinate[1],
+            "query": geocode_query(address),
+            "area": area,
             "locationDetail": get("locationDetail"),
             "category": get("category"),
             "weekday": weekday,
@@ -288,7 +223,7 @@ def convert(headers, rows, coordinates=None):
         }
         keys.append(key)
         kiosks.append({k: v for k, v in kiosk.items() if v not in ("", None, False)})
-    return kiosks, keys, no_coords
+    return kiosks, keys, no_area
 
 
 def attach_certificates(kiosks, keys, certificates):
@@ -307,17 +242,15 @@ def attach_certificates(kiosks, keys, certificates):
 def main():
     parser = argparse.ArgumentParser(description="무인민원발급기 CSV를 앱용 JSON으로 정제")
     parser.add_argument("locations", help="위치 데이터 CSV")
-    parser.add_argument("--coordinates", help="도로명주소 위치정보 요약DB (entrc_*.txt)")
+    parser.add_argument("--areas", required=True, help="구·동 중심 좌표 CSV")
     parser.add_argument("--certificates", help="발급제증명 CSV")
     parser.add_argument("--out", type=Path, default=Path("assets/data/kiosks.json"))
     args = parser.parse_args()
 
     headers, rows = read_rows(args.locations)
-    kiosks, keys, no_coords = convert(
-        headers, rows, load_coordinates(args.coordinates) if args.coordinates else None
-    )
+    kiosks, keys, no_area = convert(headers, rows, load_areas(args.areas))
     if not kiosks:
-        raise SystemExit("좌표가 있는 행이 없어 파일을 쓰지 않았습니다.")
+        raise SystemExit("변환된 행이 없어 파일을 쓰지 않았습니다.")
     result = {"documents": [], "documentSets": [], "kiosks": kiosks}
     if args.certificates:
         if not any(all(key) for key in keys):
@@ -333,13 +266,7 @@ def main():
     args.out.write_text(
         json.dumps(result, ensure_ascii=False, separators=(",", ":")), encoding="utf-8"
     )
-    if no_coords:
-        # 앱에 포함되지 않도록 현재 폴더에 쓴다.
-        with open(f"{args.out.stem}.no_coords.csv", "w", encoding="utf-8-sig", newline="") as f:
-            writer = csv.DictWriter(f, headers, extrasaction="ignore")
-            writer.writeheader()
-            writer.writerows(no_coords)
-    print(f"원본 {len(rows)}행 → {len(kiosks)}건, 좌표 없음 {len(no_coords)}건")
+    print(f"원본 {len(rows)}행 → {len(kiosks)}건, 구를 찾지 못해 뺀 행 {no_area}")
     print(f"평일 시간 있음 {sum('weekday' in k for k in kiosks)}건, "
           f"주말 시간 있음 {sum('weekend' in k for k in kiosks)}건")
 

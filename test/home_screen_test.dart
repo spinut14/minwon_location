@@ -4,6 +4,7 @@ import 'package:kiosk_finder/models/operating_hours.dart';
 import 'package:kiosk_finder/screens/detail_screen.dart';
 import 'package:kiosk_finder/screens/home_screen.dart';
 import 'package:kiosk_finder/screens/search_screen.dart';
+import 'package:kiosk_finder/services/geocoder.dart';
 import 'package:kiosk_finder/services/kiosk_repository.dart';
 import 'package:kiosk_finder/services/location_service.dart';
 import 'package:kiosk_finder/theme/app_theme.dart';
@@ -27,20 +28,33 @@ class FakeLocation extends LocationService {
       (position: position, failure: failure);
 }
 
+class FakeGeocoder extends Geocoder {
+  FakeGeocoder({this.error});
+  String? error;
+  final requested = <String>[];
+
+  @override
+  Future<Coordinate?> locate(Kiosk kiosk) async {
+    requested.add(kiosk.id);
+    if (error case final message?) throw GeocodeException(message);
+    return kiosk.area;
+  }
+}
+
 const seoul = Kiosk(
   id: 's',
   name: '서울 시험용',
   address: '',
-  latitude: 37.57,
-  longitude: 126.98,
+  geocodeQuery: '서울',
+  area: (latitude: 37.57, longitude: 126.98),
   weekday: OperatingHours(openMinute: 540, closeMinute: 1080),
 );
 const busan = Kiosk(
   id: 'b',
   name: '부산 시험용',
   address: '',
-  latitude: 35.18,
-  longitude: 129.08,
+  geocodeQuery: '부산',
+  area: (latitude: 35.18, longitude: 129.08),
   weekday: OperatingHours.allDay,
 );
 
@@ -49,6 +63,7 @@ void main() {
     WidgetTester tester, {
     List<Kiosk>? kiosks = const [busan, seoul],
     required FakeLocation location,
+    FakeGeocoder? geocoder,
   }) async {
     await tester.pumpWidget(
       MaterialApp(
@@ -56,6 +71,7 @@ void main() {
         home: HomeScreen(
           repository: FakeRepository(kiosks),
           locationService: location,
+          geocoder: geocoder ?? FakeGeocoder(),
           // 한국 시간 월요일 20시
           now: () => DateTime.utc(2026, 12, 21, 11),
         ),
@@ -123,6 +139,65 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.byType(SearchScreen), findsNothing);
     expect(find.byType(HomeScreen), findsOneWidget);
+    expect(find.text('부산 시험용 주변'), findsOneWidget);
+    expect(names(tester), ['부산 시험용', '서울 시험용']);
+  });
+
+  testWidgets('가까운 30곳만 조회하고 더 보기를 누르면 이어서 조회한다', (tester) async {
+    final geocoder = FakeGeocoder();
+    await open(
+      tester,
+      kiosks: [
+        for (var i = 69; i >= 0; i--)
+          Kiosk(
+            id: '$i',
+            name: '발급기 $i',
+            address: '',
+            geocodeQuery: '$i',
+            area: (latitude: 37.5666 + i * 0.001, longitude: 126.9784),
+          ),
+      ],
+      location: FakeLocation(position: seoulCityHall),
+      geocoder: geocoder,
+    );
+    expect(geocoder.requested, [for (var i = 0; i < 30; i++) '$i']);
+
+    // 필터나 화면을 다시 그려도 이미 아는 좌표는 조회하지 않는다.
+    await tester.tap(find.byTooltip('내 위치로 돌아가기'));
+    await tester.pumpAndSettle();
+    expect(geocoder.requested, hasLength(30));
+
+    await tester.scrollUntilVisible(
+      find.text('더 보기'),
+      400,
+      scrollable: find.descendant(
+        of: find.byType(CustomScrollView),
+        matching: find.byType(Scrollable),
+      ),
+    );
+    await tester.ensureVisible(find.text('더 보기'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('더 보기'));
+    await tester.pumpAndSettle();
+    expect(geocoder.requested, [for (var i = 0; i < 60; i++) '$i']);
+  });
+
+  testWidgets('좌표 조회에 실패해도 목록은 보여 주고 다시 시도할 수 있다', (tester) async {
+    final geocoder = FakeGeocoder(error: '시험용 조회 오류');
+    await open(
+      tester,
+      location: FakeLocation(position: seoulCityHall),
+      geocoder: geocoder,
+    );
+    expect(find.text('시험용 조회 오류'), findsOneWidget);
+    expect(names(tester), ['서울 시험용', '부산 시험용']);
+    expect(find.textContaining('km'), findsNothing);
+
+    geocoder.error = null;
+    await tester.tap(find.text('다시 시도'));
+    await tester.pumpAndSettle();
+    expect(find.text('시험용 조회 오류'), findsNothing);
+    expect(find.textContaining('km'), findsOneWidget);
   });
 
   testWidgets('데이터를 읽지 못하면 다시 시도할 수 있다', (tester) async {
@@ -149,8 +224,8 @@ void main() {
             'id': '$set',
             'name': '',
             'address': '',
-            'lat': 37.5,
-            'lng': 127,
+            'query': '',
+            'area': [37.5, 127],
             'documentSet': set,
           },
       ],
@@ -161,6 +236,9 @@ void main() {
 
   test('앱에 포함된 데이터를 읽을 수 있다', () async {
     TestWidgetsFlutterBinding.ensureInitialized();
-    await expectLater(const KioskRepository().load(), completes);
+    final kiosks = await const KioskRepository().load();
+    expect(kiosks, isNotEmpty);
+    expect({for (final k in kiosks) k.id}, hasLength(kiosks.length));
+    expect(kiosks.every((k) => k.documents.isNotEmpty), isTrue);
   });
 }
